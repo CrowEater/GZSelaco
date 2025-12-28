@@ -167,6 +167,7 @@ void VkHardwareTexture::CreateImage(FTexture *tex, int translation, int flags)
 			size_t pixelDataSize = 0, totalDataSize = 0;
 			int mipLevels = 0;
 			uint32_t srcWidth = src->GetWidth(), srcHeight = src->GetHeight();
+			TexFormat format;
 
 			// Create a reader
 			FileReader reader = fileSystem.OpenFileReader(src->LumpNum(), FileSys::EReaderType::READER_SHARED, 0);
@@ -177,7 +178,8 @@ void VkHardwareTexture::CreateImage(FTexture *tex, int translation, int flags)
 			}
 
 			// Read pixels
-			src->ReadCompressedPixels(&reader, &pixelData, totalDataSize, pixelDataSize, mipLevels);
+			src->ReadCompressedPixels(&reader, &pixelData, totalDataSize, pixelDataSize, mipLevels, format);
+			VkFormat fmt = GetVkInternalFormat(format);
 
 			// Create texture
 			// Mipmaps must be read from the source image, they cannot be generated
@@ -196,11 +198,11 @@ void VkHardwareTexture::CreateImage(FTexture *tex, int translation, int flags)
 					if (x >= mipStart) {
 						if (x == mipStart) {
 							// Base texture
-							CreateTexture(fb->GetCommands(), mImage.get(), mipWidth, mipHeight, 4, VK_FORMAT_BC7_UNORM_BLOCK, pixelData + dataPos, expectedMipLevels - mipStart, false, mipSize);
+							CreateTexture(fb->GetCommands(), mImage.get(), mipWidth, mipHeight, 4, fmt, pixelData + dataPos, expectedMipLevels - mipStart, false, mipSize);
 						}
 						else {
 							// Mip
-							CreateTextureMipMap(fb->GetCommands(), mImage.get(), x - mipStart, mipWidth, mipHeight, 4, VK_FORMAT_BC7_UNORM_BLOCK, pixelData + dataPos, mipSize);
+							CreateTextureMipMap(fb->GetCommands(), mImage.get(), x - mipStart, mipWidth, mipHeight, 4, fmt, pixelData + dataPos, mipSize);
 						}
 					}
 
@@ -211,7 +213,7 @@ void VkHardwareTexture::CreateImage(FTexture *tex, int translation, int flags)
 				}
 			}
 			else {
-				CreateTexture(fb->GetCommands(), mImage.get(), src->GetWidth(), src->GetHeight(), 4, VK_FORMAT_BC7_UNORM_BLOCK, pixelData, false, false, (int)pixelDataSize);
+				CreateTexture(fb->GetCommands(), mImage.get(), src->GetWidth(), src->GetHeight(), 4, fmt, pixelData, false, false, (int)pixelDataSize);
 			}
 
 			
@@ -522,6 +524,21 @@ void VkHardwareTexture::CreateWipeTexture(int w, int h, const char *name)
 	}
 }
 
+VkFormat VkHardwareTexture::GetVkInternalFormat(TexFormat format)
+{
+    switch(format)
+    {
+        case TexFormat::DXT1:
+            return VK_FORMAT_BC1_RGB_UNORM_BLOCK;
+        case TexFormat::DXT5:
+            return VK_FORMAT_BC3_UNORM_BLOCK;
+        case TexFormat::DX10:
+            return VK_FORMAT_BC7_UNORM_BLOCK;
+        default:
+            assert(0);
+    }
+}
+
 /////////////////////////////////////////////////////////////////////////////
 
 VkMaterial::VkMaterial(VulkanRenderDevice* fb, FGameTexture* tex, int scaleflags) : FMaterial(tex, scaleflags), fb(fb)
@@ -606,4 +623,3 @@ VulkanDescriptorSet* VkMaterial::GetDescriptorSet(const FMaterialState& state)
 	mDescriptorSets.emplace_back(clampmode, translationp, std::move(descriptor));
 	return mDescriptorSets.back().descriptor.get();
 }
-
